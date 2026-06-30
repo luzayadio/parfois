@@ -1,6 +1,9 @@
 const { validationResult } = require('express-validator');
 const { User } = require('../models/user');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+require('dotenv').config()
+const { Token } = require('../models/token');
 
 exports.register = async function (req, res) {
     const errors = validationResult(req)
@@ -20,18 +23,62 @@ exports.register = async function (req, res) {
 
         user = await user.save();
         if(!user) {
-            return res.status(500).json({ type: 'Internal Server Error', message: 'Não foi possível criar o utilizador' });
+            return res.status(500).json({ 
+                type: 'Internal Server Error', 
+                message: 'Não foi possível criar o utilizador' 
+            });
         }
 
         return res.status(201).json(user);
-        // return res.json({ message: 'Welcome to the Parfois API' });
     } catch (error) {
+        if(error.message.includes('email_1 dup key')) {
+            return res.status(409).json({ type: 'AuthError', message: 'User with that email already exists.' });
+        }
         return res.status(500).json({ type: error.name, message: error.message });
     }
 }
 
 exports.login = async function (req, res) {
-    res.status(201).json({ name: 'Luzayadio Pindi Vila', age: 29 });
+    try {
+        const { email, password } = req.body;
+        const user = await User.findOne({ email });
+
+        if(!user) {
+            res.status(404).json({ message: 'Utilizador não encontrado\nVerifique os seus dados e tente novamente.' });
+        }
+        if(!bcrypt.compareSync(password, user.passwordHash)) {
+            return res.status(400).json({ message: 'Palavra passe incorreta.' });
+        }
+
+        console.log(process.env.ACCESS_TOKEN_SECRET);
+        console.log(process.env.REFRESH_TOKEN_SECRET);
+
+        const accessToken = jwt.sign(
+            { id: user.id, isAdmin: user.isAdmin },
+            process.env.ACCESS_TOKEN_SECRET,
+            { expiresIn: '24h' },
+        );
+
+        const refreshToken = jwt.sign(
+            { id: user.id, isAdmin: user.isAdmin },
+            process.env.REFRESH_TOKEN_SECRET,
+            { expiresIn: '60d' },
+        );
+
+        const token = await Token.findOne({ userId: user.id });
+        if(token) await token.deleteOne();
+        await new Token({ 
+            userId: user.id, accessToken, refreshToken 
+        }).save();
+
+        user.passwordHash = undefined;
+        return res.json({
+            ...user._doc,
+            accessToken
+        });
+    } catch(error) {
+        return res.status(500).json({ type: error.name, message: error.message });
+    }
 }
 
 exports.forgotPassword = async function (req, res) {
