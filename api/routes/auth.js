@@ -14,6 +14,8 @@ const validatorUser = [
 
 router.post('/login', authController.login);
 
+router.get('/verify-token', authController.verifyToken);
+
 router.post('/register', validatorUser, authController.register);
 
 router.post('/forgot-password', authController.forgotPassword);

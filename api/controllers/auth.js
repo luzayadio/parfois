@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 require('dotenv').config()
 const { Token } = require('../models/token');
+const mailSender = require('../helpers/email_sender');
 
 exports.register = async function (req, res) {
     const errors = validationResult(req)
@@ -81,8 +82,54 @@ exports.login = async function (req, res) {
     }
 }
 
+exports.verifyToken = async function (req, res) {
+    try {
+        let accessToken = req.headers.authorization;
+        if(!accessToken) return res.json(false);
+
+        accessToken = accessToken.replace('Bearer', '').trim();
+
+        const token = await Token.findOne({accessToken});
+        if(!token) return res.json(false);
+
+        const tokenData = jwt.decode(token.refreshToken); 
+        const user = await User.findById(tokenData.id);
+        if(!user) return res.json(false);
+
+        const isValid = jwt.verify(token.refreshToken, proccess.env.REFRESH_TOKEN_SECRET);
+        return res.json(true);
+    } catch(error) {
+        return res.status(500).json({ type: error.name, message: error.message });
+    }
+}
+
 exports.forgotPassword = async function (req, res) {
-    res.json({ message: 'Welcome to the Parfois API' });
+    try {
+        const {email} = req.body;
+        const user = await User.findOne({ email })
+        if(!user) {
+            return res
+                .status(404)
+                .json({ message: 'User with that email does not exist!' })
+        }
+
+        const otp = Math.floor(1000 + Math.random() * 9000);
+
+        user.resetPasswordOtp = otp;
+        user.resetPasswordExpirees = Date.now() + 600000;
+
+        await user.save();
+
+        const response = await mailSender.sendMail(
+            user.email,
+            'Password Reset OTP',
+            `Your OTP for password reset is: ${otp}`
+        )
+
+        return res.json({message: response.message})
+    } catch(error) {
+        return res.status(500).json({ type: error.name, message: error.message });
+    }
 }
 
 exports.verifyOtp = async function (req, res) {
