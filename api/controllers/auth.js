@@ -23,16 +23,17 @@ exports.register = async function (req, res) {
         });
 
         user = await user.save();
-        if(!user) {
-            return res.status(500).json({ 
-                type: 'Internal Server Error', 
-                message: 'Não foi possível criar o utilizador' 
+        if (!user) {
+            return res.status(500).json({
+                type: 'Internal Server Error',
+                message: 'Não foi possível criar o utilizador'
             });
         }
 
         return res.status(201).json(user);
     } catch (error) {
-        if(error.message.includes('email_1 dup key')) {
+        console.error(error)
+        if (error.message.includes('email_1 dup key')) {
             return res.status(409).json({ type: 'AuthError', message: 'User with that email already exists.' });
         }
         return res.status(500).json({ type: error.name, message: error.message });
@@ -44,10 +45,10 @@ exports.login = async function (req, res) {
         const { email, password } = req.body;
         const user = await User.findOne({ email });
 
-        if(!user) {
+        if (!user) {
             res.status(404).json({ message: 'Utilizador não encontrado\nVerifique os seus dados e tente novamente.' });
         }
-        if(!bcrypt.compareSync(password, user.passwordHash)) {
+        if (!bcrypt.compareSync(password, user.passwordHash)) {
             return res.status(400).json({ message: 'Palavra passe incorreta.' });
         }
 
@@ -67,9 +68,9 @@ exports.login = async function (req, res) {
         );
 
         const token = await Token.findOne({ userId: user.id });
-        if(token) await token.deleteOne();
-        await new Token({ 
-            userId: user.id, accessToken, refreshToken 
+        if (token) await token.deleteOne();
+        await new Token({
+            userId: user.id, accessToken, refreshToken
         }).save();
 
         user.passwordHash = undefined;
@@ -77,7 +78,8 @@ exports.login = async function (req, res) {
             ...user._doc,
             accessToken
         });
-    } catch(error) {
+    } catch (error) {
+        console.error(error)
         return res.status(500).json({ type: error.name, message: error.message });
     }
 }
@@ -85,29 +87,30 @@ exports.login = async function (req, res) {
 exports.verifyToken = async function (req, res) {
     try {
         let accessToken = req.headers.authorization;
-        if(!accessToken) return res.json(false);
+        if (!accessToken) return res.json(false);
 
         accessToken = accessToken.replace('Bearer', '').trim();
 
-        const token = await Token.findOne({accessToken});
-        if(!token) return res.json(false);
+        const token = await Token.findOne({ accessToken });
+        if (!token) return res.json(false);
 
-        const tokenData = jwt.decode(token.refreshToken); 
+        const tokenData = jwt.decode(token.refreshToken);
         const user = await User.findById(tokenData.id);
-        if(!user) return res.json(false);
+        if (!user) return res.json(false);
 
         const isValid = jwt.verify(token.refreshToken, proccess.env.REFRESH_TOKEN_SECRET);
         return res.json(true);
-    } catch(error) {
+    } catch (error) {
+        console.error(error)
         return res.status(500).json({ type: error.name, message: error.message });
     }
 }
 
 exports.forgotPassword = async function (req, res) {
     try {
-        const {email} = req.body;
+        const { email } = req.body;
         const user = await User.findOne({ email })
-        if(!user) {
+        if (!user) {
             return res
                 .status(404)
                 .json({ message: 'User with that email does not exist!' })
@@ -126,14 +129,36 @@ exports.forgotPassword = async function (req, res) {
             `Your OTP for password reset is: ${otp}`
         )
 
-        return res.json({message: response.message})
-    } catch(error) {
+        return res.json({ message: response })
+    } catch (error) {
+        console.error(error)
         return res.status(500).json({ type: error.name, message: error.message });
     }
 }
 
-exports.verifyOtp = async function (req, res) {
-    res.json({ message: 'Welcome to the Parfois API' });
+exports.verifyResetOtp = async function (req, res) {
+    try {
+        const { email, otp } = req.body;
+        const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(404).json({ message: 'User not found!' })
+        }
+        
+        // if (user.resetPasswordOtp !== +otp || Date.now() > user.resetPasswordExpirees) {
+        if (user.resetPasswordOtp !== +otp) {
+            return res.status(401).json({ message: 'Invalid OTP!' })
+        } else if (Date.now() > user.resetPasswordExpirees) {
+            return res.status(401).json({ message: 'Expired OTP!' })
+        }
+        user.resetPasswordOtp = 1;
+        user.resetPasswordExpirees = undefined;
+
+        await user.save();
+        return res.json({ message: 'OTP confirmed successfully.' })
+    } catch (error) {
+        console.error(error)
+        return res.status(500).json({ type: error.name, message: error.message })
+    }
 }
 
 exports.resetPassword = async function (req, res) {
